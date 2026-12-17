@@ -10,7 +10,9 @@ from app.core.tenancy import bind_session_to_org
 from app.services.extraction_quota import reserve_extraction, settle_extraction, quota_usage, start_provider_call
 
 
-NOW = datetime(2026, 11, 5, tzinfo=timezone.utc)
+# Shared quota rows never move back a month, so test time must track the real month.
+NOW = datetime.now(timezone.utc).replace(day=5, hour=0, minute=0, second=0, microsecond=0)
+NEXT_MONTH = (NOW.replace(day=28) + timedelta(days=4)).replace(day=1)
 
 
 def test_extraction_attempt_rate_limit_is_per_org_and_resets_each_minute(db_session):
@@ -128,12 +130,12 @@ def test_month_reset_preserves_free_balance_and_pending_capacity(db_session):
     start_provider_call(db_session, "quota-month", "trial", global_trial_call_limit=100, at=NOW)
     settle_extraction(db_session, "quota-month", "trial", success=True, at=NOW)
     reserve_extraction(db_session, "quota-month", "pending", has_customer_key=True, global_trial_limit=0, at=NOW)
-    december = datetime(2026, 12, 1, tzinfo=timezone.utc)
-    usage = quota_usage(db_session, "quota-month", at=december)
+    next_month = NEXT_MONTH
+    usage = quota_usage(db_session, "quota-month", at=next_month)
     assert (usage.monthly_successes, usage.pending, usage.free_successes) == (0, 1, 1)
-    start_provider_call(db_session, "quota-month", "pending", global_trial_call_limit=100, at=december)
-    settle_extraction(db_session, "quota-month", "pending", success=True, at=december)
-    assert quota_usage(db_session, "quota-month", at=december).monthly_successes == 1
+    start_provider_call(db_session, "quota-month", "pending", global_trial_call_limit=100, at=next_month)
+    settle_extraction(db_session, "quota-month", "pending", success=True, at=next_month)
+    assert quota_usage(db_session, "quota-month", at=next_month).monthly_successes == 1
 
 
 def test_global_trial_cap_is_shared_and_does_not_block_customer_keys(db_session):
