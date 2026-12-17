@@ -243,14 +243,14 @@ python3 - <<'PYCONFIG'
 from pathlib import Path
 p = Path('workflows/cloudflare/wrangler.toml')
 s = p.read_text()
-assert s.count('crons = ["* * * * *"]') == 1
-p.with_name('wrangler.rollout.toml').write_text(s.replace('crons = ["* * * * *"]', 'crons = []'))
+assert s.count('crons = ["0 * * * *"]') == 1
+p.with_name('wrangler.rollout.toml').write_text(s.replace('crons = ["0 * * * *"]', 'crons = []'))
 PYCONFIG
 npx wrangler triggers deploy --config workflows/cloudflare/wrangler.rollout.toml
 ```
 
 Confirm **no Cron Triggers** in the Worker dashboard (`triggers deploy` is
-experimental). Empty crons stops dispatch; leaving cron on would enqueue work.
+experimental). Empty crons stops scheduled dispatch; leaving cron on would enqueue work. Uploads and retries also dispatch immediately, which the step 1 ingress gate blocks.
 It also stops expiry/cleanup: invoke them manually with existing dedicated
 tokens. Let scheduled invocations already running finish; keep old Worker code.
 
@@ -434,7 +434,7 @@ npx wrangler queues resume-delivery reink-extraction --config workflows/cloudfla
 npx wrangler queues info reink-extraction --config workflows/cloudflare/wrangler.toml
 ```
 
-Verify the minute cron, intended consumer and live expiry/cleanup. Restore the
+Verify the hourly cron, intended consumer and live expiry/cleanup. Restore the
 approved global trial call cap in FastAPI Cloud, remove the ingress gate, and redeploy the **same**
 verified backend release. Observe queue age, starts and errors before ending the
 window. Remove the temporary config/helpers; never commit them or credentials.

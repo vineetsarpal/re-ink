@@ -71,6 +71,9 @@ def test_trial_upload_requires_notice_and_reserves_free_extraction(as_org, db_se
 
     store = Store()
     monkeypatch.setattr(documents, "storage_service", store)
+    import app.api.endpoints.documents as upload_endpoint
+    dispatched = []
+    monkeypatch.setattr(upload_endpoint, "dispatch_org_now", dispatched.append)
     for name, value in {
         "CLOUDFLARE_TRIAL_ENABLED": True, "EXTRACTION_QUOTA_ENABLED": True,
         "EXTRACTION_GLOBAL_TRIAL_MONTHLY_LIMIT": 100,
@@ -92,10 +95,12 @@ def test_trial_upload_requires_notice_and_reserves_free_extraction(as_org, db_se
 
     assert upload().status_code == 403
     assert not store.objects
+    assert not dispatched
     assert client.post("/api/provider-credentials/landingai/acknowledgment").status_code == 200
     response = upload()
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "queued"
+    assert dispatched == [org_id]
     assert len(store.objects) == 1
     assert client.get("/api/documents/usage").json()["free_remaining"] == 4
     job_id = response.json()["job_id"]

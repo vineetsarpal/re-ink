@@ -11,7 +11,7 @@ LANDINGAI_EXTRACT_MODEL = "REPLACE_WITH_TESTED_EXTRACT_VERSION"
 # Cron and queue consumption are deliberately disabled in this template.
 [triggers]
 crons = []
-# Candidate after acceptance: crons = ["* * * * *"]
+# Candidate after acceptance: crons = ["0 * * * *"]
 
 # Candidate queue consumer after acceptance (create both queues first):
 # [[queues.consumers]]

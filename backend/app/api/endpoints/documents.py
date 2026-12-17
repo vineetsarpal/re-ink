@@ -31,6 +31,7 @@ from app.services.workflow_service import create_workflow_job, delete_job, expir
 from app.services.upload_intents import begin_upload, complete_upload, discard_upload
 from app.services.extraction_quota import quota_usage
 from app.api.endpoints import provider_credentials
+from app.api.endpoints.cloudflare_dispatch_maintenance import dispatch_org_now
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -65,7 +66,7 @@ def extraction_usage(db: Session = Depends(get_tenant_db),
             "resets_at": reset.isoformat()}
 
 
-async def _upload_trial(file: UploadFile, db: Session, user: CurrentUser):
+async def _upload_trial(file: UploadFile, db: Session, user: CurrentUser, background_tasks: BackgroundTasks):
     provider_credentials.require_credentials_available(user)
     if "document:upload" not in user.permissions:
         raise HTTPException(403, "Permission denied")
@@ -96,6 +97,7 @@ async def _upload_trial(file: UploadFile, db: Session, user: CurrentUser):
                                           message=job.message or "Queued for extraction", status=job.status)
         committing = True
         db.commit()
+        background_tasks.add_task(dispatch_org_now, user.org_id)
         return response
     except Exception as exc:
         db.rollback()
@@ -143,7 +145,7 @@ async def upload_document(
     4. Returns job ID for status tracking
     """
     if settings.CLOUDFLARE_TRIAL_ENABLED:
-        return await _upload_trial(file, db, user)
+        return await _upload_trial(file, db, user, background_tasks)
     resolved_key = api_key or settings.LANDINGAI_API_KEY
     if not resolved_key:
         raise HTTPException(
@@ -364,7 +366,7 @@ async def get_source_document(
 
 
 @router.post("/{job_id}/retry", response_model=DocumentUploadResponse)
-def retry_document(job_id: str, db: Session = Depends(get_tenant_db),
+def retry_document(job_id: str, background_tasks: BackgroundTasks, db: Session = Depends(get_tenant_db),
                    user: CurrentUser = Depends(require_permission("document:upload"))):
     require_retry_access(db, user)
     job = db.query(ExtractionJob).filter(ExtractionJob.job_id == job_id,
@@ -375,6 +377,7 @@ def retry_document(job_id: str, db: Session = Depends(get_tenant_db),
     response = DocumentUploadResponse(job_id=job.job_id, filename=job.filename, file_path="",
                                       message=job.message or "Queued for extraction", status=job.status)
     db.commit()
+    background_tasks.add_task(dispatch_org_now, user.org_id)
     return response
 
 

@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from hmac import compare_digest
 from typing import Callable
 from time import monotonic
+import logging
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -16,6 +17,7 @@ from app.core.cloudflare_runtime import dispatch_factory, require_enabled
 router = APIRouter(prefix="/maintenance", tags=["maintenance"])
 _MAX_DISPATCHES = 5
 _BATCH_BUDGET_SECONDS = 15
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -24,12 +26,28 @@ class MaintenanceSettings:
     queue: CloudflareQueueConfig = field(repr=False)
 
 
-def maintenance_settings() -> MaintenanceSettings:
-    require_enabled()
-    return MaintenanceSettings(settings.CLOUDFLARE_DISPATCH_TOKEN, CloudflareQueueConfig(
+def queue_config() -> CloudflareQueueConfig:
+    return CloudflareQueueConfig(
         settings.CLOUDFLARE_ACCOUNT_ID, settings.CLOUDFLARE_QUEUE_ID,
         settings.CLOUDFLARE_QUEUE_API_TOKEN, _decoded_secret(settings.CLOUDFLARE_CAPABILITY_KEY),
-        settings.WORKFLOW_QUEUE_TIMEOUT_SECONDS, settings.WORKFLOW_PROCESSING_TIMEOUT_SECONDS))
+        settings.WORKFLOW_QUEUE_TIMEOUT_SECONDS, settings.WORKFLOW_PROCESSING_TIMEOUT_SECONDS)
+
+
+def maintenance_settings() -> MaintenanceSettings:
+    require_enabled()
+    return MaintenanceSettings(settings.CLOUDFLARE_DISPATCH_TOKEN, queue_config())
+
+
+def dispatch_org_now(org_id: str) -> None:
+    """Best-effort delivery right after upload; the scheduled sweep retries any failure."""
+    if not settings.CLOUDFLARE_ENABLED:
+        return
+    try:
+        with httpx.Client(timeout=3, follow_redirects=False) as client:
+            dispatch_cloudflare_once(dispatch_factory(), org_id, queue_config(), client)
+    except Exception as exc:
+        # Type only: messages may carry connection detail.
+        logger.warning("Upload dispatch deferred to the scheduled sweep (%s)", type(exc).__name__)
 
 
 def maintenance_factory() -> Callable[[], Session]:

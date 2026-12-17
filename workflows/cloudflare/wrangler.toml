@@ -18,7 +18,9 @@ LANDINGAI_PARSE_MODEL = "dpt-2-20260903"
 LANDINGAI_EXTRACT_MODEL = "extract-20260903"
 
 [triggers]
-crons = ["* * * * *"]
+# Hourly sweep: uploads and retries dispatch immediately, so cron only retries
+# failed dispatches and runs expiry/cleanup/purge. Every minute kept Neon awake 24/7.
+crons = ["0 * * * *"]
 
 [[queues.consumers]]
 queue = "reink-extraction"

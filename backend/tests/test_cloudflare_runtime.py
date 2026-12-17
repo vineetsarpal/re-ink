@@ -74,3 +74,9 @@ def test_explicit_root_cert_is_respected(monkeypatch):
 
 def test_non_verify_full_url_is_unchanged():
     assert "sslrootcert" not in _bound_url(cloudflare_runtime.machine_factory).query
+
+
+def test_dispatch_pool_absorbs_concurrent_upload_dispatches(monkeypatch):
+    monkeypatch.setattr(settings, "CLOUDFLARE_DISPATCH_DATABASE_URL", URL)
+    pool = cloudflare_runtime.dispatch_factory().kw["bind"].pool
+    assert (pool.size(), pool._max_overflow, pool._timeout) == (1, 2, 5)

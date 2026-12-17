@@ -56,7 +56,8 @@ def machine_factory():
 
 def dispatch_factory():
     require_enabled()
-    return _factory(settings.CLOUDFLARE_DISPATCH_DATABASE_URL)
+    # Overflow lets concurrent upload-time dispatches share the scheduled sweep's pool.
+    return _factory(settings.CLOUDFLARE_DISPATCH_DATABASE_URL, 1, 2, 5)
 
 
 def expiry_factory():
