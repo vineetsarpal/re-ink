@@ -61,3 +61,47 @@ def test_maintenance_starts_no_more_dispatches_after_time_budget(monkeypatch):
     assert response.status_code == 200
     assert response.json() == {'attempted': 1}
     assert calls == ['trusted-org']
+
+
+def test_upload_dispatch_is_skipped_when_cloudflare_is_disabled(monkeypatch):
+    import app.api.endpoints.cloudflare_dispatch_maintenance as endpoint
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, 'CLOUDFLARE_ENABLED', False)
+    calls = []
+    monkeypatch.setattr(endpoint, 'dispatch_cloudflare_once', lambda *args: calls.append(args))
+    endpoint.dispatch_org_now('trusted-org')
+    assert not calls
+
+
+def test_upload_dispatch_sends_the_uploaders_organization(monkeypatch):
+    import app.api.endpoints.cloudflare_dispatch_maintenance as endpoint
+    from app.core.config import settings
+    from app.services.cloudflare_dispatch import CloudflareQueueConfig
+
+    config = CloudflareQueueConfig('a' * 32, 'b' * 32, 'token', b'k' * 32, 600, 600)
+    monkeypatch.setattr(settings, 'CLOUDFLARE_ENABLED', True)
+    monkeypatch.setattr(endpoint, 'queue_config', lambda: config)
+    monkeypatch.setattr(endpoint, 'dispatch_factory', lambda: 'factory')
+    calls = []
+    monkeypatch.setattr(endpoint, 'dispatch_cloudflare_once',
+                        lambda factory, org, cfg, _client: calls.append((factory, org, cfg)) or True)
+    endpoint.dispatch_org_now('trusted-org')
+    assert calls == [('factory', 'trusted-org', config)]
+
+
+def test_upload_dispatch_failure_is_left_to_the_scheduled_sweep(monkeypatch):
+    import app.api.endpoints.cloudflare_dispatch_maintenance as endpoint
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, 'CLOUDFLARE_ENABLED', True)
+
+    def broken():
+        raise RuntimeError('secret detail')
+
+    warnings = []
+    monkeypatch.setattr(endpoint, 'dispatch_factory', broken)
+    monkeypatch.setattr(endpoint.logger, 'warning', lambda msg, *args: warnings.append(msg % args))
+    endpoint.dispatch_org_now('trusted-org')
+    assert len(warnings) == 1 and 'scheduled sweep' in warnings[0]
+    assert 'secret detail' not in warnings[0]

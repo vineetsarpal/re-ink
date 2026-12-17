@@ -92,7 +92,7 @@ They do not describe pending changes to the already configured production Worker
 2. Create separate test queues for extraction and dead letters. In the copied config, replace both names and uncomment the consumer section. Start with `max_batch_size = 1`, `max_concurrency = 1`, `max_retries = 50` and `retry_delay = 30` seconds. These are cautious test settings, **not** verified production limits. A single slow document can delay others until their backend deadlines expire. The dead-letter queue contains signed capabilities: restrict access, set appropriate retention, and investigate expired/ambiguous attempts before any manual replay. See [Cloudflare queue consumer settings](https://developers.cloudflare.com/workers/wrangler/configuration/).
 3. Configure a dedicated Cloudflare API token with only the queue permissions needed by the backend producer, plus the Cloudflare account ID and extraction queue ID. These are backend-side settings; the example Worker config does not grant access or provision them. The backend routes and database-role wiring require explicit configuration and live verification.
 4. Supply `REINK_WORKER_TOKEN`, `REINK_DISPATCH_SCHEDULER_TOKEN`, `REINK_EXPIRY_SCHEDULER_TOKEN`, and `REINK_CLEANUP_SCHEDULER_TOKEN` as four independent Worker secrets, each at least 32 characters. Match each to the corresponding backend machine identity. Never put these values, customer keys, encryption keys or signed capabilities in the TOML, source control, logs, or queue payload beyond the required signed capability. Use Wrangler's interactive `secret put` command for each secret; do not paste the values into command history. The backend also requires a protected credential-encryption key, operator LandingAI trial key, restricted database credentials, provider and queue configuration, and explicitly chosen global trial limits.
-5. After validating the worker, enable the example cron `* * * * *` in the copied config. It runs dispatch, expiry and cleanup once per minute. Each dispatch request starts at most five messages and stops starting more after a 15-second budget; a slow in-flight operation can run beyond that budget. Track queue age and backend deadlines, and review changes to [Cloudflare Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/). Enabling cron or queue triggers changes live infrastructure and must happen only after the integration is ready and deployment is authorized.
+5. After validating the worker, enable the example cron `0 * * * *` in the copied config. It runs dispatch, expiry, cleanup and purge once an hour. Uploads and retries dispatch immediately, so the cron dispatch only retries failed deliveries; a more frequent cron keeps the database from scaling to zero. Each dispatch request starts at most five messages and stops starting more after a 15-second budget; a slow in-flight operation can run beyond that budget. Track queue age and backend deadlines, and review changes to [Cloudflare Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/). Enabling cron or queue triggers changes live infrastructure and must happen only after the integration is ready and deployment is authorized.
 
 The existing scheduled request timeout is 45 seconds. Dispatch's budget is checked between synchronous operations and its HTTP timeout limits inactivity, not total request duration, so neither guarantees completion within 45 seconds; monitor and test slow backend processing. A scheduler timeout does not cancel backend work. Queue delivery is at-least-once; the checkpoint and one-shot claim prevent deliberate repeat of paid calls on ordinary redelivery, but a crash during a provider request can leave an ambiguous outcome. Do not claim exactly-once billing. The global trial-start limit counts started extraction jobs, not dollars or individual LandingAI API calls.
 
@@ -110,7 +110,7 @@ changing versions.
    verify it rejects intake. Setting trial=false permits legacy uploads;
    setting Cloudflare=false prevents in-flight delivery and maintenance.
 2. Generate `wrangler.rollout.toml` beside the production config by replacing
-   `crons = ["* * * * *"]` with `crons = []` (runbook step 2). Stop cron:
+   `crons = ["0 * * * *"]` with `crons = []` (runbook step 2). Stop cron:
 
    ```sh
    npx wrangler triggers deploy --config workflows/cloudflare/wrangler.rollout.toml
@@ -152,7 +152,7 @@ changing versions.
    npx wrangler queues resume-delivery reink-extraction --config workflows/cloudflare/wrangler.toml
    ```
 
-A plain deploy of the final config earlier would re-enable the minute cron and
+A plain deploy of the final config earlier would re-enable the hourly cron and
 consumer configuration. Queue pause alone cannot drain an existing backlog.
 On failure, set the trial call cap to zero and close the ingress gate, stop cron, pause/drain and restore a **matching** pair.
 Prefer keeping 0016 and its revision file in the rollback PR; dropping the

@@ -44,7 +44,10 @@ def failed_job(as_org, db_session, monkeypatch):
 
 
 @pytest.mark.parametrize("retryable", [True, False])
-def test_preparation_failure_status_supports_a_new_attempt(failed_job, retryable):
+def test_preparation_failure_status_supports_a_new_attempt(failed_job, retryable, monkeypatch):
+    import app.api.endpoints.documents as endpoint
+    dispatched = []
+    monkeypatch.setattr(endpoint, "dispatch_org_now", dispatched.append)
     client, job, old_attempt = failed_job(retryable)
     status = client.get(f"/api/documents/status/{job.job_id}")
     assert status.status_code == 200, status.text
@@ -53,9 +56,11 @@ def test_preparation_failure_status_supports_a_new_attempt(failed_job, retryable
     retry = client.post(f"/api/documents/{job.job_id}/retry")
     if not retryable:
         assert retry.status_code == 409, retry.text
+        assert not dispatched
         return
     assert retry.status_code == 200, retry.text
     assert retry.json()["status"] == "queued"
+    assert dispatched == [job.org_id]
     assert job.selected_attempt_id != old_attempt
     status = client.get(f"/api/documents/status/{job.job_id}").json()
     assert status["error_code"] is None
